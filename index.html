@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Programming Lab Laptop Register</title>
+<style>
+:root{--ink:#14284b;--paper:#eef3f8;--card:#fff;--rule:#b9cbe0;--red:#b3364a;--ok:#1d6b50}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--ink);color:#fff;padding:16px;border-bottom:4px double var(--red)}
+header h1{margin:0;font:700 1.4rem Georgia,serif}main{max-width:900px;margin:auto;padding:16px}
+section{background:var(--card);border:1px solid var(--rule);padding:16px;margin-bottom:16px}
+label{display:block;margin-top:10px;font-weight:600}
+input,select,button{font:inherit;padding:9px;border:1px solid var(--rule);border-radius:4px;max-width:100%}
+input,select{width:100%;background:#fff}button{background:var(--ink);color:#fff;cursor:pointer;margin-top:12px}
+#list{max-height:170px;overflow:auto;border:1px solid var(--rule)}
+#list div{padding:6px 10px;border-bottom:1px solid var(--rule);cursor:grab}
+#drop{border:2px dashed var(--red);padding:14px;margin-top:8px;text-align:center}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:.9rem}
+th,td{border:1px solid var(--rule);padding:6px 8px;text-align:left}[hidden]{display:none!important}
+#msg{color:var(--red);font-weight:600}
+</style></head><body>
+<header><h1>Programming Lab Laptop Register</h1>Ramakrishna Mission Polytechnic College, Mylapore</header>
+<main>
+<p id="msg" role="status"></p>
+<section id="login">
+ <h2>Student</h2><button id="google">Continue with Gmail</button>
+ <h2>Admin</h2><label for="au">User name</label><input id="au"><label for="ap">Password</label><input id="ap" type="password">
+ <button id="adminBtn">Log in as admin</button>
+</section>
+<section id="student" hidden>
+ <p id="who"></p>
+ <label for="search">Find your name, then tap it or drag it to the box</label><input id="search" placeholder="Name or register number">
+ <div id="list"></div><div id="drop">No name chosen</div>
+ <label>Department</label><input value="III - DCE" readonly>
+ <label for="venue">Laptop using venue</label><select id="venue"><option>Programming Lab</option><option>IT Lab</option></select>
+ <label for="laptop">Laptop number</label><input id="laptop">
+ <label for="purpose">Purpose</label><input id="purpose">
+ <label for="in">In-time</label><input id="in" type="time">
+ <label for="out">Out-time (leave empty if still using)</label><input id="out" type="time">
+ <button id="save">Save entry</button>
+</section>
+<section id="records" hidden>
+ <h2>Register</h2>
+ <div id="tools"><input id="filter" placeholder="Search name, date or venue"><button id="csv">Download for Excel</button></div>
+ <div class="scroll"><table><thead><tr><th>S.No</th><th>Date</th><th>Reg No</th><th>Name</th><th>Dept</th><th>Venue</th><th>Laptop</th><th>Purpose</th><th>In</th><th>Out</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<button id="logout" hidden>Log out</button>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// Paste your Firebase config here. While it is null, the app runs in DEMO mode.
+const firebaseConfig = null;
+const ADMIN_USER = "admin";
+
+const students = `53 ARUNANITHI P A,54 ASHWIN K,55 CHANDRAROGAN R,56 DHINESH K,57 ESWARAPANDI M,58 FREDDY MAJAW H I,60 GOKUL R,61 GOKUL S,62 GOKUL S,63 GURUKARTHICK P,65 HARIPRAKASH P,66 HARISH K,67 JEEVA P,68 JEEVA S,69 KARTHIKEYAN G,70 KARTHIKEYAN H,71 KISHORE S,72 KRISHNARAJ A,73 MANIYARASU R,74 MANOJ C,75 MATHANKUMAR S,76 MEERA KRISHNAN J M,78 NAVVENDIRAN M,79 NISHANTH L A,80 PREMKUMAR K,81 RAJESH A S,82 RAJESH P,84 SARAVANA V,85 SHANMUGAM M,86 SIDDHARTH K,87 SIVAMANI A,88 SUDHARSAN B,90 VETRIIVEL P M,91 VINAYKUMAR V,92 YUVARAJA A`
+ .split(",").map(s=>({reg:"255088"+s.slice(0,2),name:s.slice(3)}))
+ .concat(["66 AKASH B","67 GIRISHNATH E","68 GOPAL P","69 POOJIDTH KUMAR S","70 VAIKUNDA PERUMAL A"].map(s=>({reg:"255834"+s.slice(0,2),name:s.slice(3)})));
+
+const $=id=>document.getElementById(id), demo=!firebaseConfig;
+let user=null, admin=false, picked=null, records=[], stop=null, db, auth;
+const say=t=>$("msg").textContent=t;
+const esc=v=>String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const now=()=>new Date().toTimeString().slice(0,5);
+const today=()=>new Date().toLocaleDateString("en-CA");
+
+function pick(reg){picked=students.find(s=>s.reg===reg)||null;$("drop").textContent=picked?picked.name+" ("+picked.reg+")":"No name chosen";}
+function drawList(){const q=$("search").value.toUpperCase();
+ $("list").innerHTML=students.filter(s=>(s.reg+" "+s.name).includes(q)).map(s=>`<div draggable="true" tabindex="0" data-r="${s.reg}">${s.name} (${s.reg})</div>`).join("");}
+$("search").oninput=drawList;
+$("list").onclick=e=>pick(e.target.dataset.r);
+$("list").onkeydown=e=>{if(e.key==="Enter")pick(e.target.dataset.r)};
+$("list").ondragstart=e=>e.dataTransfer.setData("text",e.target.dataset.r);
+$("drop").ondragover=e=>e.preventDefault();
+$("drop").ondrop=e=>{e.preventDefault();pick(e.dataTransfer.getData("text"))};
+
+function shown(){const q=$("filter").value.toLowerCase();return records.filter(r=>Object.values(r).join(" ").toLowerCase().includes(q));}
+const cols=r=>[r.date,r.reg,r.name,"III - DCE",r.venue,r.laptop,r.purpose,r.in];
+function draw(){$("rows").innerHTML=shown().map((r,i)=>"<tr>"+[i+1,...cols(r)].map(v=>`<td>${esc(v)}</td>`).join("")+
+ `<td>${r.out?esc(r.out):admin?"Still using":`<button data-id="${esc(r.id)}">Set out-time now</button>`}</td></tr>`).join("");}
+$("filter").oninput=draw;
+
+const local=()=>{try{return JSON.parse(localStorage.getItem("lab")||"[]")}catch{return[]}};
+function loadDemo(){records=local().filter(r=>admin||r.uid===user.uid);draw();}
+
+function show(){$("login").hidden=!!user;$("student").hidden=!user||admin;$("records").hidden=$("logout").hidden=!user;
+ $("tools").hidden=!admin;say(demo?"Demo mode: entries stay in this browser only.":"");
+ if(stop){stop();stop=null}records=[];draw();if(!user)return;
+ $("who").textContent="Signed in as "+user.email;$("in").value=now();
+ if(demo)return loadDemo();
+ const ref=db.collection("entries");
+ stop=(admin?ref:ref.where("uid","==",user.uid)).onSnapshot(s=>{
+  records=s.docs.map(d=>({...d.data(),id:d.id})).sort((a,b)=>(a.date+a.in).localeCompare(b.date+b.in));draw();},e=>say(e.message));}
+
+$("save").onclick=async()=>{
+ const r={uid:user.uid,email:user.email,date:today(),reg:picked?.reg,name:picked?.name,venue:$("venue").value,
+  laptop:$("laptop").value.trim(),purpose:$("purpose").value.trim(),in:$("in").value,out:$("out").value};
+ if(!picked||!r.laptop||!r.purpose||!r.in)return say("Choose your name and fill in laptop number, purpose and in-time.");
+ if(r.out&&r.out<r.in)return say("Out-time must be after in-time.");
+ try{ if(demo){localStorage.setItem("lab",JSON.stringify([...local(),{...r,id:String(Date.now())}]));loadDemo();}
+  else await db.collection("entries").add(r);
+  say("Entry saved.");$("laptop").value=$("purpose").value=$("out").value="";}catch(e){say(e.message)}};
+
+$("rows").onclick=async e=>{const id=e.target.dataset.id;if(!id)return;
+ try{ if(demo){localStorage.setItem("lab",JSON.stringify(local().map(r=>r.id===id?{...r,out:now()}:r)));loadDemo();}
+  else await db.collection("entries").doc(id).update({out:now()});}catch(x){say(x.message)}};
+
+$("google").onclick=async()=>{
+ if(demo){user={uid:"demo",email:"student@gmail.com (demo)"};admin=false;return show();}
+ try{await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}catch(e){say(e.message)}};
+$("adminBtn").onclick=async()=>{const u=$("au").value.trim(),p=$("ap").value;
+ if(demo){if(u!==ADMIN_USER||p!=="demo123")return say("Demo admin is admin / demo123.");user={uid:"a",email:"admin"};admin=true;return show();}
+ try{await auth.signInWithEmailAndPassword(u+"@lab.local",p);$("ap").value=""}catch{say("Wrong user name or password.")}};
+$("logout").onclick=()=>{if(demo){user=null;admin=false;show()}else auth.signOut()};
+$("csv").onclick=()=>{const q=v=>'"'+String(v??"").replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+ const text=[["S.No","Date","Reg No","Name","Dept","Venue","Laptop","Purpose","In","Out"],...shown().map((r,i)=>[i+1,...cols(r),r.out])].map(a=>a.map(q).join(",")).join("\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+text],{type:"text/csv"}));a.download="laptop-register.csv";a.click();};
+
+drawList();
+if(demo)show();else{firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();
+ auth.onAuthStateChanged(u=>{user=u;admin=u?.email===ADMIN_USER+"@lab.local";show()});}
+</script></body></html>
